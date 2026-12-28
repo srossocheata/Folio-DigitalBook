@@ -1,346 +1,385 @@
-import './style.css';
-import { SECTIONS, STORAGE_KEY, THEME_KEY, newPage, initialState, normalizeState, changeTemplate } from './model.js';
+import './styles/main.css';
+import './styles/layout.css';
+import './styles/components.css';
+import './styles/responsive.css';
+import { $, debounce, element, downloadFile, readableDate } from './utils/helpers.js';
+import { createPage, touchPage, normalizeTags, sortPages } from './state/notebook.js';
+import { openNotebook, loadPages, savePage, deletePage, replacePages, getSetting, setSetting, importInitialPages } from './services/storage.js';
+import { makeBackup, parseBackup, migrateLegacy } from './services/backup.js';
+import { pageMarkdown } from './services/export.js';
+import { createSidebar } from './components/Sidebar.js';
+import { createToolbar } from './components/Toolbar.js';
+import { createEditor } from './components/Editor.js';
+import { createStudySections } from './components/StudySections.js';
+import { icon, iconButton } from './components/icons.js';
+import { validatePages } from './utils/validators.js';
 
-const $ = id => document.getElementById(id);
-const paths = {
-  book: '<path d="M3 5.5c3-1 6-1 9 1.5 3-2.5 6-2.5 9-1.5v13c-3-1-6-1-9 1.5-3-2.5-6-2.5-9-1.5zM12 7v13"/>',
-  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
-  moon: '<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
-  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  cap: '<path d="m2 9 10-5 10 5-10 5zM6 11v5c4 3 8 3 12 0v-5m4-2v7"/>',
-  briefcase: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 12c6 4 12 4 18 0"/>',
-  compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-3 6-5 2 3-6z"/>',
-  page: '<path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h7"/>',
-  list: '<path d="M9 6h12M9 12h12M9 18h12M3 6h2m-2 6h2m-2 6h2"/>',
-  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H4v13h4"/>',
-  trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>'
-};
-function icon(name) {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ''}</svg>`;
-}
-document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
-let state;
-try {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  state = raw ? normalizeState(JSON.parse(raw)) : initialState();
-} catch {
-  state = initialState();
-  $('save-status').textContent = 'Could not load saved notes';
-  $('save-status').classList.add('error');
-}
-let saveTimer, toastTimer;
-function toast(message) {
-  $('toast').textContent = message;
-  $('toast').hidden = false;
+const app = $('#app');
+app.innerHTML = `
+  <div class="app-shell">
+    <div class="nav-scrim" hidden></div>
+    <div class="main-column">
+      <header class="topbar">
+        <div class="top-location"><span class="mobile-nav"></span><span class="location-icon"></span><span>Notebook</span><span class="crumb-separator">/</span><strong>Workspace</strong></div>
+        <div class="top-actions">
+          <span class="save-status" role="status"><span class="status-dot"></span><span class="status-text">Opening notebook…</span></span>
+          <button class="retry-save" hidden>Retry save</button>
+          <span class="theme-control"></span>
+          <div class="options-wrap">
+            <button class="options-toggle icon-button" aria-label="Notebook options" aria-expanded="false"></button>
+            <div class="options-menu" hidden>
+              <button data-action="backup">Download backup</button>
+              <button data-action="restore">Restore backup</button>
+              <span class="menu-divider"></span>
+              <button data-action="markdown">Export Markdown</button>
+              <button data-action="print">Print page</button>
+            </div>
+            <input class="restore-file" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+      </header>
+      <main class="workspace">
+        <div class="workspace-heading">
+          <div><div class="eyebrow">Notebook workspace</div><h1>Writing desk</h1><p>Write, organize, and study your ideas.</p></div>
+          <button class="primary-button new-page"><span class="plus-icon"></span> New page</button>
+        </div>
+        <article class="document-card">
+          <div class="print-heading"><h2></h2><p></p></div>
+          <div class="document-meta"><span class="document-label"><span class="document-icon"></span> Notebook page</span><span class="modified"></span></div>
+          <input class="title-input" aria-label="Page title" placeholder="Untitled page">
+          <div class="tag-editor"><span class="tag-label">Tags</span><div class="page-tags"></div><input class="tag-input" aria-label="Add a tag" placeholder="Add tag…"></div>
+          <div class="section-tabs" role="tablist" aria-label="Page sections">
+            <button id="content-tab" role="tab" aria-controls="content-panel" aria-selected="true" data-tab="content">Page content</button>
+            <button id="study-tab" role="tab" aria-controls="study-panel" aria-selected="false" tabindex="-1" data-tab="study">Study sections</button>
+          </div>
+          <div class="toolbar-slot"></div>
+          <div id="content-panel" class="content-panel" role="tabpanel" aria-labelledby="content-tab"></div>
+          <div id="study-panel" class="study-slot" role="tabpanel" aria-labelledby="study-tab" hidden></div>
+          <footer class="document-footer"><span class="word-count"></span><button class="delete-page">Delete page</button></footer>
+        </article>
+        <section class="empty-workspace" hidden>
+          <div class="eyebrow">Your notebook</div>
+          <h2>Start a new page</h2>
+          <p>Your notebook is empty. Create a page to begin writing.</p>
+          <button class="primary-button new-page">New page</button>
+        </section>
+        <div class="workspace-foot">Folio <span>·</span> Stored on this device</div>
+      </main>
+    </div>
+  </div>
+  <dialog class="confirm-dialog"><form method="dialog"><h2></h2><p></p><div class="dialog-actions"><button value="cancel">Cancel</button><button class="danger-button" value="confirm">Confirm</button></div></form></dialog>
+  <div class="toast" role="status" hidden></div>
+`;
+
+const shell = $('.app-shell');
+const main = $('.main-column');
+let db, pages = [], activeId = '', activeEditor, tab = 'content';
+let pending = new Map(), writeChain = Promise.resolve(), failed = false, toastTimer;
+const current = () => pages.find(page => page.id === activeId);
+function notify(message) {
+  const toast = $('.toast');
+  toast.textContent = message;
+  toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
 }
-function save() {
-  clearTimeout(saveTimer);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    $('save-status').textContent = 'Saved locally';
-    $('save-status').classList.remove('error');
-  } catch {
-    $('save-status').textContent = 'Save failed — download a backup';
-    $('save-status').classList.add('error');
-  }
+function status(message, state = '') {
+  $('.status-text').textContent = message;
+  $('.save-status').dataset.state = state;
+  $('.retry-save').hidden = state !== 'error' || !failed;
 }
-function scheduleSave() {
-  $('save-status').textContent = 'Saving…';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 250);
+function closeNav() {
+  const wasOpen = shell.classList.contains('nav-open');
+  shell.classList.remove('nav-open');
+  $('.nav-scrim').hidden = true;
+  main.inert = false;
+  syncNavigation();
+  if (wasOpen && mobileNavigation.matches) $('.mobile-nav button').focus();
 }
-window.addEventListener('pagehide', save);
-const pages = () => state.pages[state.activeSection];
-const index = () => state.activePageIndex[state.activeSection];
-const page = () => pages()[index()];
-const section = () => SECTIONS.find(s => s.id === state.activeSection);
-function button(className, content, action) {
-  const el = document.createElement('button');
-  el.className = className;
-  el.innerHTML = content;
-  el.addEventListener('click', action);
-  return el;
+function openNav() {
+  if (!mobileNavigation.matches) return;
+  shell.classList.add('nav-open');
+  $('.nav-scrim').hidden = false;
+  syncNavigation();
+  sidebar.search.focus();
 }
-function go(sec, idx) {
-  state.activeSection = sec;
-  state.activePageIndex[sec] = idx;
-  render();
-  save();
-}
-function renderNavigation() {
-  $('sections').replaceChildren();
-  let total = 0;
-  for (const sec of SECTIONS) {
-    const count = state.pages[sec.id].length;
-    total += count;
-    const el = button('section-button' + (sec.id === state.activeSection ? ' active' : ''),
-      `${icon(sec.icon)}<span>${sec.label}</span><span class="count">${count}</span>`,
-      () => go(sec.id, state.activePageIndex[sec.id]));
-    el.setAttribute('aria-current', sec.id === state.activeSection ? 'true' : 'false');
-    $('sections').append(el);
-  }
-  $('total-count').textContent = `${total} pages`;
-  $('pages-label').textContent = section().label + ' pages';
-  $('page-list').replaceChildren();
-  pages().forEach((p, i) => {
-    const el = button('page-button' + (i === index() ? ' active' : ''), icon('page') + '<span></span>', () => go(state.activeSection, i));
-    el.querySelector('span').textContent = p.title || 'Untitled page';
-    if (i === index()) el.setAttribute('aria-current', 'page');
-    $('page-list').append(el);
-  });
-}
-function updateCount() {
-  const text = page().template === 'cornell'
-    ? ['cue', 'notes', 'summary'].map(id => $(id).innerText).join(' ')
-    : $('standard').innerText;
-  const count = text.trim() ? text.trim().split(/\s+/).length : 0;
-  $('word-count').textContent = `${count} ${count === 1 ? 'word' : 'words'}`;
-}
-function render() {
-  const p = page();
-  $('breadcrumb').textContent = 'Notebook / ' + section().label;
-  $('view-title').textContent = 'Writing desk';
-  $('badge').textContent = section().label;
-  $('title').value = p.title;
-  $('date').value = p.date;
-  $('tags').value = p.tags;
-  $('template').value = p.template;
-  const cornell = p.template === 'cornell';
-  $('standard').hidden = cornell;
-  $('cornell').hidden = !cornell;
-  $('standard').className = 'writing ' + (p.template === 'dot' ? 'dot' : 'lined');
-  $('standard').innerHTML = p.content;
-  for (const id of ['cue', 'notes', 'summary']) $(id).innerHTML = p.cornell[id];
-  $('position').textContent = `Page ${index() + 1} of ${pages().length}`;
-  $('page-number').textContent = String(index() + 1).padStart(2, '0');
-  $('prev').disabled = index() === 0;
-  $('next').disabled = index() === pages().length - 1;
-  renderNavigation();
-  updateCount();
-}
-function syncEditor() {
-  const p = page();
-  p.title = $('title').value;
-  p.date = $('date').value;
-  p.tags = $('tags').value;
-  if (p.template === 'cornell') {
-    for (const id of ['cue', 'notes', 'summary']) p.cornell[id] = $(id).innerHTML;
-  } else {
-    p.content = $('standard').innerHTML;
-  }
-  updateCount();
-  scheduleSave();
-}
-for (const id of ['title', 'date', 'tags', 'standard', 'cue', 'notes', 'summary']) {
-  $(id).addEventListener('input', () => {
-    syncEditor();
-    if (id === 'title') renderNavigation();
-  });
-}
-$('template').addEventListener('change', () => {
-  changeTemplate(page(), $('template').value);
-  render();
-  save();
+$('.nav-scrim').onclick = closeNav;
+$('.mobile-nav').append(iconButton('menu', 'Open navigation', openNav));
+$('.location-icon').append(icon('grid'));
+$('.plus-icon').append(icon('plus'));
+$('.document-icon').append(icon('page'));
+$('.options-toggle').append(icon('more'));
+const themeButton = iconButton('moon', 'Switch theme', () => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  applyTheme(dark ? 'dark' : 'light');
+  if (db) setSetting(db, 'theme', dark ? 'dark' : 'light').catch(() => notify('Could not save appearance.'));
 });
-function addPage() {
-  pages().push(newPage(page().template));
-  go(state.activeSection, pages().length - 1);
-  $('title').focus();
-  toast('Page added');
+$('.theme-control').append(themeButton);
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+  const dark = theme === 'dark';
+  themeButton.replaceChildren(icon(dark ? 'sun' : 'moon'));
+  themeButton.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
 }
-$('new-page').onclick = addPage;
-$('quick-new').onclick = addPage;
-$('prev').onclick = () => { if (index() > 0) go(state.activeSection, index() - 1); };
-$('next').onclick = () => { if (index() + 1 < pages().length) go(state.activeSection, index() + 1); };
-$('duplicate').onclick = () => {
-  const copy = structuredClone(page());
-  copy.id = newPage().id;
-  copy.title = (copy.title || 'Untitled page') + ' (Copy)';
-  pages().splice(index() + 1, 0, copy);
-  go(state.activeSection, index() + 1);
-  toast('Page duplicated');
-};
-function confirmAction(title, message, action) {
-  const dialog = $('confirm-dialog');
-  $('dialog-title').textContent = title;
-  $('dialog-message').textContent = message;
-  dialog.returnValue = '';
-  dialog.onclose = () => { if (dialog.returnValue === 'confirm') action(); };
-  dialog.showModal();
+applyTheme('light');
+
+function queueChange(changes) {
+  const page = current();
+  if (!page) return;
+  const updated = touchPage(page, changes);
+  pages = pages.map(item => item.id === activeId ? updated : item);
+  pending.set(updated.id, updated);
+  failed = false;
+  status('Saving…', 'saving');
+  scheduleFlush();
+  if ('title' in changes || 'tags' in changes) updateSidebar();
+  updateMeta();
 }
-$('delete').onclick = () => confirmAction('Delete this page?', 'This removes the page from this notebook.', () => {
-  const idx = index();
-  if (pages().length === 1) pages()[0] = newPage();
-  else pages().splice(idx, 1);
-  go(state.activeSection, Math.max(0, Math.min(idx - 1, pages().length - 1)));
-  toast('Page deleted');
-});
-// Preserve the writing selection when using the formatting toolbar.
-let savedRange = null;
-document.addEventListener('selectionchange', () => {
-  const selection = window.getSelection();
-  if (selection?.rangeCount && selection.anchorNode?.parentElement?.closest('.writing')) {
-    savedRange = selection.getRangeAt(0).cloneRange();
-  }
-});
-document.querySelectorAll('[data-command], #code').forEach(el => {
-  el.addEventListener('mousedown', e => e.preventDefault());
-  el.addEventListener('click', () => {
-    if (!savedRange || !savedRange.startContainer.isConnected) {
-      (page().template === 'cornell' ? $('notes') : $('standard')).focus();
-    } else {
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(savedRange);
+function flush() {
+  if (!db || !pending.size) return writeChain;
+  const batch = [...pending.values()];
+  pending.clear();
+  writeChain = writeChain.catch(() => {}).then(async () => {
+    try {
+      for (const page of batch) await savePage(db, page);
+      if (!pending.size) status('Saved locally', 'saved');
+      failed = false;
+    } catch (error) {
+      for (const page of batch) if (!pending.has(page.id) && pages.some(p => p.id === page.id && p.updatedAt === page.updatedAt)) pending.set(page.id, page);
+      failed = true;
+      status('Save failed · retry', 'error');
+      notify('Your changes could not be saved. Try again or download a backup.');
+      throw error;
     }
-    if (el.id === 'code') document.execCommand('insertHTML', false, '<pre>Write code here</pre><p><br></p>');
-    else document.execCommand(el.dataset.command, false);
-    syncEditor();
   });
+  writeChain.catch(() => {});
+  return writeChain;
+}
+const scheduleFlush = debounce(() => { flush().catch(() => {}); }, 350);
+$('.retry-save').addEventListener('click', () => { if (failed) flush().catch(() => {}); });
+window.addEventListener('beforeunload', event => {
+  if (pending.size || failed || $('.save-status').dataset.state === 'saving') {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flush().catch(() => {});
 });
 
-function plain(html) {
-  const el = document.createElement('div');
-  el.innerHTML = html || '';
-  return el.textContent || '';
+const sidebar = createSidebar({ onSelect: selectPage, onNew: newPage, onClose: closeNav });
+shell.prepend(sidebar.root);
+const mobileNavigation = matchMedia('(max-width: 680px)');
+function syncNavigation() {
+  const open = shell.classList.contains('nav-open');
+  sidebar.root.inert = mobileNavigation.matches && !open;
+  main.inert = mobileNavigation.matches && open;
 }
-function bodyParts(p) {
-  return p.template === 'cornell' ? [p.cornell.cue, p.cornell.notes, p.cornell.summary] : [p.content];
-}
-function closeSearch() {
-  $('search-panel').hidden = true;
-}
-$('search').addEventListener('input', () => {
-  const q = $('search').value.trim().toLowerCase();
-  $('results').replaceChildren();
-  if (!q) return closeSearch();
-  let count = 0;
-  for (const sec of SECTIONS) {
-    state.pages[sec.id].forEach((p, i) => {
-      const body = bodyParts(p).map(plain).join(' ');
-      if (![p.title, p.tags, p.date, body].join(' ').toLowerCase().includes(q)) return;
-      count++;
-      const el = button('', '', () => {
-        go(sec.id, i);
-        $('search').value = '';
-        closeSearch();
-      });
-      el.append(document.createTextNode(p.title || 'Untitled page'));
-      const meta = document.createElement('small');
-      meta.textContent = sec.label + ' · Page ' + (i + 1);
-      el.append(meta);
-      $('results').append(el);
-    });
-  }
-  if (!count) $('results').textContent = 'No matching pages.';
-  $('search-panel').hidden = false;
+mobileNavigation.addEventListener('change', () => {
+  if (!mobileNavigation.matches) closeNav();
+  else syncNavigation();
 });
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    $('search').focus();
-    $('search').select();
-  }
-  if (e.key === 'Escape') {
-    $('menu').hidden = true;
-    $('menu-toggle').setAttribute('aria-expanded', 'false');
-    closeSearch();
-  }
+syncNavigation();
+function updateSidebar() { sidebar.update(pages, activeId); }
+const editor = createEditor({ onChange: content => queueChange({ content }) });
+$('.content-panel').append(editor.root);
+const study = createStudySections((key, html) => {
+  const page = current();
+  if (page) queueChange({ studySections: { ...page.studySections, [key]: html } });
 });
-function setMenu(open) {
-  $('menu').hidden = !open;
-  $('menu-toggle').setAttribute('aria-expanded', String(open));
+$('.study-slot').append(study.root);
+const editors = [editor, ...Object.values(study.editors)];
+activeEditor = editor;
+for (const instance of editors) instance.root.addEventListener('focusin', () => { activeEditor = instance; });
+$('.toolbar-slot').append(createToolbar((command, value) => activeEditor.command(command, value)));
+function setTab(next) {
+  tab = next;
+  $('.content-panel').hidden = next !== 'content';
+  $('.study-slot').hidden = next !== 'study';
+  activeEditor = next === 'content' ? editor : study.editors.notes;
+  document.querySelectorAll('[data-tab]').forEach(button => {
+    const selected = button.dataset.tab === next;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
 }
-$('menu-toggle').onclick = () => setMenu($('menu').hidden);
-document.addEventListener('click', e => {
-  if (!$('menu').contains(e.target) && !$('menu-toggle').contains(e.target)) setMenu(false);
+document.querySelectorAll('[data-tab]').forEach(button => {
+  button.onclick = () => setTab(button.dataset.tab);
+  button.onkeydown = event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = tab === 'content' ? 'study' : 'content';
+    setTab(next);
+    $('[data-tab=' + next + ']').focus();
+  };
 });
-function download(content, type, filename) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function updateMeta() {
+  const page = current();
+  if (!page) return;
+  $('.modified').textContent = 'Edited ' + readableDate(page.updatedAt);
+  $('.print-heading h2').textContent = page.title || 'Untitled page';
+  $('.print-heading p').textContent = page.tags.length ? 'Tags: ' + page.tags.join(', ') : '';
+  const text = editors.map(instance => instance.root.innerText).join(' ').trim();
+  $('.word-count').textContent = (text ? text.split(/\s+/).length : 0) + ' words';
 }
-$('backup').onclick = () => {
-  download(JSON.stringify(state, null, 2), 'application/json', 'folio-notebook-backup.json');
-  setMenu(false);
-  toast('Backup downloaded');
+function renderTags() {
+  const holder = $('.page-tags');
+  holder.replaceChildren();
+  for (const tag of current()?.tags || []) {
+    const chip = element('button', 'page-tag', tag + ' ×');
+    chip.type = 'button';
+    chip.setAttribute('aria-label', 'Remove tag ' + tag);
+    chip.onclick = () => {
+      queueChange({ tags: current().tags.filter(value => value !== tag) });
+      renderTags();
+    };
+    holder.append(chip);
+  }
+}
+function addTags() {
+  const input = $('.tag-input');
+  if (!current() || !input.value.trim()) return;
+  queueChange({ tags: normalizeTags([...current().tags, ...input.value.split(',')]) });
+  input.value = '';
+  renderTags();
+}
+$('.tag-input').addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTags(); }
+});
+$('.tag-input').addEventListener('blur', addTags);
+$('.title-input').addEventListener('input', event => queueChange({ title: event.target.value }));
+function renderPage() {
+  const page = current();
+  $('.document-card').hidden = !page;
+  $('.empty-workspace').hidden = !!page;
+  if (!page) { updateSidebar(); return; }
+  $('.title-input').value = page.title;
+  $('.tag-input').value = '';
+  editor.setContent(page.content);
+  study.setContent(page.studySections);
+  setTab('content');
+  renderTags();
+  updateSidebar();
+  updateMeta();
+}
+async function selectPage(id) {
+  if (id === activeId) { closeNav(); return; }
+  try { scheduleFlush.cancel(); await flush(); } catch { return; }
+  activeId = id;
+  renderPage();
+  closeNav();
+}
+async function newPage() {
+  if (!db) return;
+  try {
+    scheduleFlush.cancel();
+    await flush();
+    const page = createPage();
+    await savePage(db, page);
+    pages.push(page);
+    activeId = page.id;
+    renderPage();
+    closeNav();
+    $('.title-input').focus();
+    $('.title-input').select();
+    status('Saved locally', 'saved');
+  } catch { notify('Could not create a page.'); }
+}
+document.querySelectorAll('.new-page').forEach(button => button.onclick = newPage);
+function confirmAction(title, message, label) {
+  const dialog = $('.confirm-dialog');
+  $('h2', dialog).textContent = title;
+  $('p', dialog).textContent = message;
+  $('.danger-button', dialog).textContent = label;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(resolve => { dialog.onclose = () => resolve(dialog.returnValue === 'confirm'); });
+}
+$('.delete-page').onclick = async () => {
+  const page = current();
+  if (!page || !await confirmAction('Delete page?', 'This page will be permanently removed from this notebook.', 'Delete page')) return;
+  try {
+    scheduleFlush.cancel();
+    await flush();
+    await deletePage(db, page.id);
+    pages = pages.filter(item => item.id !== page.id);
+    activeId = sortPages(pages)[0]?.id || '';
+    renderPage();
+    notify('Page deleted.');
+  } catch { notify('Could not delete the page.'); }
 };
-$('restore').onclick = () => {
-  setMenu(false);
-  $('restore-file').click();
+
+const menu = $('.options-menu'), menuToggle = $('.options-toggle');
+function closeMenu() { menu.hidden = true; menuToggle.setAttribute('aria-expanded', 'false'); }
+menuToggle.onclick = () => {
+  const open = menu.hidden;
+  menu.hidden = !open;
+  menuToggle.setAttribute('aria-expanded', String(open));
 };
-$('restore-file').onchange = async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
+document.addEventListener('click', event => { if (!$('.options-wrap').contains(event.target)) closeMenu(); });
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openNav();
+    sidebar.search.focus();
+  }
+  if (event.key === 'Escape') { closeMenu(); closeNav(); }
+});
+$('[data-action=backup]').onclick = () => {
+  downloadFile(makeBackup(pages), 'application/json', 'folio-backup.json');
+  closeMenu();
+};
+$('[data-action=markdown]').onclick = () => {
+  const page = current();
+  if (page) downloadFile(pageMarkdown(page), 'text/markdown', (page.title || 'folio-page').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.md');
+  closeMenu();
+};
+$('[data-action=print]').onclick = () => { closeMenu(); window.print(); };
+$('[data-action=restore]').onclick = () => { closeMenu(); $('.restore-file').click(); };
+$('.restore-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
   if (!file) return;
   try {
-    const restored = normalizeState(JSON.parse(await file.text()));
-    confirmAction('Restore notebook?', 'This replaces the current notebook. Download a backup first if you want to keep it.', () => {
-      state = restored;
-      render();
-      save();
-      toast('Notebook restored');
-    });
-  } catch (err) {
-    toast(err.message || 'Could not read backup');
-  }
+    const restored = parseBackup(await file.text());
+    if (!await confirmAction('Restore notebook?', 'This replaces all current pages. Download a backup first if you need to keep them.', 'Replace notebook')) return;
+    scheduleFlush.cancel();
+    await flush();
+    const next = restored;
+    await replacePages(db, next);
+    pages = next;
+    pending.clear();
+    activeId = sortPages(pages)[0]?.id || '';
+    renderPage();
+    status('Saved locally', 'saved');
+    notify('Notebook restored.');
+  } catch (error) { notify(error.message || 'Could not restore backup.'); }
 };
-$('print').onclick = () => { setMenu(false); window.print(); };
-function toMarkdown(html) {
-  const root = document.createElement('div');
-  root.innerHTML = html || '';
-  function walk(node, depth = 0) {
-    if (node.nodeType === Node.TEXT_NODE) return node.textContent;
-    if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    const tag = node.tagName.toLowerCase();
-    if (tag === 'br') return '\n';
-    if (tag === 'pre') return '\n\n```\n' + node.textContent + '\n```\n\n';
-    const inner = [...node.childNodes].map(n => walk(n, depth + (tag === 'ul' || tag === 'ol' ? 1 : 0))).join('');
-    if (tag === 'b' || tag === 'strong') return '**' + inner + '**';
-    if (tag === 'i' || tag === 'em') return '*' + inner + '*';
-    if (tag === 'code') return '`' + inner + '`';
-    if (tag === 'u') return inner;
-    if (tag === 'li') return (node.parentElement?.tagName === 'OL' ? '1. ' : '- ') + inner.trim() + '\n';
-    if (tag === 'p' || tag === 'div' || tag === 'ul' || tag === 'ol') return '\n' + inner + '\n';
-    if (/^h[1-6]$/.test(tag)) return '\n' + '#'.repeat(Number(tag[1])) + ' ' + inner + '\n\n';
-    if (tag === 'blockquote') return '\n> ' + inner + '\n';
-    return inner;
-  }
-  return [...root.childNodes].map(n => walk(n)).join('').trim();
-}
-$('markdown').onclick = () => {
-  const p = page();
-  let md = '# ' + (p.title || 'Untitled page') + '\n\n';
-  md += '- **Section:** ' + section().label + '\n- **Date:** ' + p.date + '\n';
-  if (p.tags) md += '- **Tags:** ' + p.tags + '\n';
-  md += '\n---\n\n';
-  if (p.template === 'cornell') {
-    for (const [key, label] of [['cue', 'Cues & Questions'], ['notes', 'Notes'], ['summary', 'Summary']]) {
-      md += '## ' + label + '\n\n' + toMarkdown(p.cornell[key]) + '\n\n';
+
+async function initialize() {
+  try {
+    db = await openNotebook();
+    const initialized = await getSetting(db, 'initialized');
+    if (!initialized) {
+      let legacy;
+      try { legacy = localStorage.getItem('spiral_notebook_workspace_v1'); } catch { /* No legacy storage available. */ }
+      const initial = legacy ? migrateLegacy(JSON.parse(legacy)) : [createPage('Welcome to Folio')];
+      if (!legacy) initial[0].content = '<p>Welcome to your digital notebook.</p><p>Use this space to collect ideas, keep meeting notes, or plan your next study session.</p><p>Try the formatting toolbar above, or open Study sections to organize your questions and takeaways.</p>';
+      await importInitialPages(db, initial);
     }
-  } else md += toMarkdown(p.content) + '\n';
-  const name = (p.title || 'notebook-page').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'notebook-page';
-  download(md, 'text/markdown;charset=utf-8', name + '.md');
-  setMenu(false);
-  toast('Markdown downloaded');
-};
-function applyTheme(dark) {
-  document.documentElement.classList.toggle('dark', dark);
-  $('theme').innerHTML = icon(dark ? 'sun' : 'moon');
-  $('theme').setAttribute('aria-label', dark ? 'Switch to light appearance' : 'Switch to dark appearance');
-  try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch { /* Appearance remains active for this session. */ }
+    pages = validatePages(await loadPages(db));
+    activeId = sortPages(pages)[0]?.id || '';
+    applyTheme(await getSetting(db, 'theme'));
+    renderPage();
+    status('Saved locally', 'saved');
+  } catch (error) {
+    status('Notebook unavailable', 'error');
+    notify(error.message || 'Could not open notebook.');
+    main.inert = true;
+    sidebar.root.inert = true;
+    const notice = element('div', 'load-error', 'Notebook could not be opened. Reload the page to try again. Existing data has been left in place.');
+    app.append(notice);
+  }
 }
-let dark = false;
-try { dark = localStorage.getItem(THEME_KEY) === 'dark'; } catch { /* Use light appearance. */ }
-applyTheme(dark);
-$('theme').onclick = () => applyTheme(!document.documentElement.classList.contains('dark'));
-render();
+initialize();
+

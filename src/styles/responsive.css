@@ -1,0 +1,44 @@
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 220px minmax(0, 1fr); }
+  .sidebar { padding: 22px 12px; }
+  .workspace { padding-top: 28px; }
+  .topbar { padding-inline: 20px; }
+}
+@media (max-width: 680px) {
+  .app-shell { display: block; }
+  .sidebar { position: fixed; z-index: 9; top: 0; left: 0; width: min(290px, 85vw); height: 100dvh; transform: translateX(-100%); transition: transform .18s ease; }
+  .nav-open .sidebar { transform: translateX(0); }
+  .nav-open .nav-scrim { display: block; position: fixed; inset: 0; background: rgb(20 30 23 / 40%); z-index: 8; }
+  .mobile-nav, .close-nav { display: inline-flex; }
+  .brand .close-nav { display: inline-grid; margin-left: auto; }
+  .brand { margin-bottom: 23px; }
+  .location-icon, .crumb-separator, .top-location > span:not(.mobile-nav) { display: none; }
+  .top-location { gap: 8px; }
+  .topbar { min-height: 60px; padding: 9px 12px; }
+  .top-actions { gap: 7px; }
+  .save-status { font-size: 0; }
+  .save-status[data-state="error"] { font-size: 11px; }
+  .workspace { padding: 23px 12px 20px; }
+  .workspace-heading { margin-bottom: 18px; align-items: flex-end; }
+  .workspace-heading h1 { font-size: 32px; }
+  .workspace-heading p { font-size: 13px; }
+  .primary-button { padding: 11px; }
+  .document-card { padding: 18px 14px; border-radius: 13px; }
+  .modified { font-size: 11px; }
+  .tool-button { min-width: 36px; height: 36px; }
+  .rich-editor { min-height: 210px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
+}
+@media print {
+  :root, :root[data-theme] { color-scheme: light; --ink: #111; --muted: #444; --surface: white; --canvas: white; --line: #ccc; --accent: #222; --soft: white; }
+  .sidebar, .topbar, .workspace-heading, .toolbar-slot, .section-tabs, .document-footer, .workspace-foot, .nav-scrim, .tag-editor, .title-input, .document-meta, .toast, dialog { display: none !important; }
+  .print-heading { display: block; }
+  .app-shell, .workspace, .document-card { display: block; padding: 0; margin: 0; border: 0; box-shadow: none; }
+  .content-panel, .study-slot { display: block !important; }
+  .rich-editor { min-height: 0; outline: 0; }
+  .rich-editor:empty::before { content: none; }
+  .study-section { break-inside: avoid; }
+}
+

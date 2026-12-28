@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialState, normalizeState, newPage, changeTemplate } from '../src/model.js';
+import { initialState, normalizeState, newPage, changeTemplate } from './model.js';
 
 test('initial notebook has a page in every section', () => {
   const state = initialState();
