@@ -36,8 +36,7 @@
   .sidebar, .topbar, .workspace-heading, .toolbar-slot, .section-tabs, .document-footer, .workspace-foot, .nav-scrim, .tag-editor, .title-input, .document-meta, .toast, dialog { display: none !important; }
   .print-heading { display: block; }
   .app-shell, .workspace, .document-card { display: block; padding: 0; margin: 0; border: 0; box-shadow: none; }
-  .content-panel, .study-slot { display: block !important; }
-  .rich-editor { min-height: 0; outline: 0; }
+  .rich-editor, .study-section .rich-editor { min-height: 0; outline: 0; }
   .rich-editor:empty::before { content: none; }
   .study-section { break-inside: avoid; }
 }
