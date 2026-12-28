@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#203d34">
+  <title>Folio — Digital Notebook</title>
+  <script type="module" crossorigin src="./assets/index-waBYs-7W.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CK9EnNJu.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" data-icon="book"></span><div><strong>Folio</strong><small>Digital notebook</small></div></div>
+      <div class="search-wrap"><span data-icon="search"></span><input id="search" type="search" placeholder="Search your notebook" aria-label="Search your notebook"><kbd>Ctrl K</kbd></div>
+      <div class="header-actions">
+        <span class="save-indicator" id="save-status" role="status">Saved locally</span>
+        <button class="icon-button" id="theme" title="Toggle appearance" aria-label="Toggle appearance" data-icon="moon"></button>
+        <button class="icon-button" id="menu-toggle" title="Notebook options" aria-label="Notebook options" aria-expanded="false" data-icon="more"></button>
+        <div id="menu" class="menu" hidden>
+          <button id="backup">Download notebook backup</button>
+          <button id="restore">Restore backup</button>
+          <button id="print">Print current page</button>
+          <button id="markdown">Export page as Markdown</button>
+        </div>
+        <input id="restore-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="side-heading"><span class="eyebrow">Workspace</span><span class="side-count" id="total-count"></span></div>
+        <nav id="sections" aria-label="Notebook sections"></nav>
+        <div class="pages-heading"><span class="eyebrow" id="pages-label">Pages</span><button id="new-page" class="small-add" title="New page" aria-label="New page" data-icon="plus"></button></div>
+        <div id="page-list" class="page-list"></div>
+        <div class="side-footer">Stored on this device</div>
+      </aside>
+      <main class="desk">
+        <div class="desk-heading"><div><div class="eyebrow" id="breadcrumb">Notebook</div><h1 id="view-title">Writing desk</h1></div><button id="quick-new" class="primary"><span data-icon="plus"></span> New page</button></div>
+        <section id="search-panel" class="search-panel" hidden><div class="eyebrow">Search results</div><div id="results"></div></section>
+        <div class="toolbar" aria-label="Editor tools">
+          <div class="tool-group">
+            <button class="tool" data-command="bold" title="Bold" aria-label="Bold"><b>B</b></button>
+            <button class="tool" data-command="italic" title="Italic" aria-label="Italic"><i>I</i></button>
+            <button class="tool" data-command="underline" title="Underline" aria-label="Underline"><u>U</u></button>
+            <button class="tool" data-command="insertUnorderedList" title="Bullet list" aria-label="Bullet list" data-icon="list"></button>
+            <button class="tool" data-command="insertOrderedList" title="Numbered list" aria-label="Numbered list">1.</button>
+            <button class="tool" id="code" title="Insert code block" aria-label="Insert code block">&lt;/&gt;</button>
+          </div>
+          <div class="tool-group right-tools">
+            <label class="layout-label" for="template">Paper</label>
+            <select id="template"><option value="lined">Lined</option><option value="dot">Dot grid</option><option value="cornell">Cornell</option></select>
+            <button class="tool" id="duplicate" title="Duplicate page" aria-label="Duplicate page" data-icon="copy"></button>
+            <button class="tool" id="delete" title="Delete page" aria-label="Delete page" data-icon="trash"></button>
+          </div>
+        </div>
+        <div class="paper-wrap">
+          <article class="paper">
+            <div class="binding" aria-hidden="true"></div>
+            <div class="paper-inner">
+              <div class="paper-meta"><span class="section-badge" id="badge"></span><input id="date" type="date" aria-label="Page date"></div>
+              <input id="title" class="page-title" placeholder="Untitled page" aria-label="Page title">
+              <input id="tags" class="tags" placeholder="Add tags, e.g. ideas, planning" aria-label="Page tags">
+              <div id="standard" class="writing lined" contenteditable="true" role="textbox" aria-label="Page content" aria-multiline="true" data-placeholder="Start writing your notes…"></div>
+              <div id="cornell" class="cornell" hidden>
+                <div><label>Cues &amp; questions</label><div id="cue" class="writing" contenteditable="true" role="textbox" aria-label="Cues" aria-multiline="true" data-placeholder="Key terms…"></div></div>
+                <div><label>Notes</label><div id="notes" class="writing" contenteditable="true" role="textbox" aria-label="Cornell notes" aria-multiline="true" data-placeholder="Detailed notes…"></div></div>
+                <div class="summary"><label>Summary</label><div id="summary" class="writing" contenteditable="true" role="textbox" aria-label="Summary" aria-multiline="true" data-placeholder="Write a takeaway…"></div></div>
+              </div>
+              <footer class="paper-footer"><span id="word-count"></span><span id="page-number"></span></footer>
+            </div>
+          </article>
+        </div>
+        <div class="pagination"><button id="prev">← Previous</button><span id="position"></span><button id="next">Next →</button></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="confirm-dialog"><form method="dialog"><h2 id="dialog-title"></h2><p id="dialog-message"></p><div class="dialog-actions"><button value="cancel">Cancel</button><button id="confirm-action" value="confirm" class="danger">Confirm</button></div></form></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

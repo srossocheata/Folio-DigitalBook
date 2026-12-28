@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Optional: custom lined paper background */
+.paper-lined {
+  background-image: repeating-linear-gradient(
+    transparent,
+    transparent 31px,
+    #e5e7eb 32px
+  );
+}
